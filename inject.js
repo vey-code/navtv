@@ -1,4 +1,4 @@
-/* Nav TV v6 — injected at the start of every page and frame opened by the module.
+/* Nav TV v7 — injected at the start of every page and frame opened by the module.
    1. A pop-up or new tab never opens a new window (the TV freezes on those):
       it is shown in a panel above the page, closed with Back.
    2. Remote-control mouse: the arrows move a pointer, OK clicks where it is,
@@ -91,7 +91,18 @@
     act(d.navtv, d.x, d.y);
   });
 
-  if (!isTop) return;
+  if (!isTop) {
+    var FWD = { 37: 1, 38: 1, 39: 1, 40: 1, 13: 1, 10009: 1, 403: 1, 404: 1, 405: 1, 406: 1, 427: 1, 428: 1 };
+    window.addEventListener('keydown', function (e) {
+      var a = document.activeElement, k = e.keyCode;
+      var inText = a && (a.tagName === 'TEXTAREA' || a.isContentEditable || (a.tagName === 'INPUT' && !/^(button|submit|checkbox|radio|reset|image|range)$/i.test(a.type)));
+      if (inText && k !== 10009) return;
+      if (!FWD[k]) return;
+      e.preventDefault(); e.stopPropagation();
+      try { window.top.postMessage({ navtvKey: k }, '*'); } catch (err) {}
+    }, true);
+    return;
+  }
 
   var box = null, boxFrame = null;
   function showPopup(url) {
@@ -201,13 +212,9 @@
     return a && (a.tagName === 'TEXTAREA' || a.isContentEditable || (a.tagName === 'INPUT' && !/^(button|submit|checkbox|radio|reset|image|range|color|file)$/i.test(a.type)));
   }
 
-  window.addEventListener('keydown', function (e) {
-    var k = e.keyCode, handled = true;
+  function handleKey(k) {
+    var handled = true;
     var popOpen = box && box.style.display !== 'none';
-    if (typing()) {
-      if (k === 10009 || k === 65385 || k === 38 || k === 40) { document.activeElement.blur(); e.preventDefault(); }
-      return; // the TV keyboard handles the rest
-    }
     switch (k) {
       case 37: moveCursor(-1, 0, k); break;
       case 38: moveCursor(0, -1, k); break;
@@ -234,11 +241,31 @@
         break;
       default: handled = false;
     }
-    if (handled) { e.preventDefault(); e.stopPropagation(); }
-  }, true);
+    return handled;
+  }
+  var lastEv = null;
+  function onKey(e) {
+    if (e === lastEv) return; lastEv = e;
+    var k = e.keyCode;
+    if (typing()) {
+      if (k === 10009 || k === 65385 || k === 38 || k === 40) { document.activeElement.blur(); e.preventDefault(); }
+      return; // the TV keyboard handles the rest
+    }
+    // A frame of the page (a video player...) has the focus: take it back.
+    var a = document.activeElement;
+    if (a && (a.tagName === 'IFRAME' || a.tagName === 'FRAME')) { try { a.blur(); window.focus(); } catch (err) {} }
+    if (handleKey(k)) { e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
+  }
+  window.addEventListener('keydown', onKey, true);
+  document.addEventListener('keydown', onKey, true);
+  // Keys pressed while a frame has the focus are sent here by that frame.
+  window.addEventListener('message', function (e) {
+    if (e.data && typeof e.data.navtvKey === 'number') handleKey(e.data.navtvKey);
+  });
 
   function ready() {
     addStyle(); ensureCursor(); setInterval(ensureCursor, 2000);
+    try { window.focus(); } catch (e) {}
     try { if (sessionStorage.getItem('__navtv_tip')) return; sessionStorage.setItem('__navtv_tip', '1'); } catch (e) {}
     toast('Flèches : souris · OK : cliquer · CH± : défiler · Retour : fermer / revenir · Rouge : accueil · Jaune : favori');
   }
