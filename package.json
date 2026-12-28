@@ -1,10 +1,10 @@
 {
   "name": "navtv",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "description": "Navigateur léger : pop-ups affichés dans un panneau fermable, souris à la télécommande, pubs masquées",
   "packageType": "mods",
   "appName": "Nav TV",
-  "websiteURL": "http://127.0.0.1:8081/module/gh%2Fvey-code%2Fnavtv%40ab7119d/index.html",
+  "websiteURL": "http://127.0.0.1:8081/module/gh%2Fvey-code%2Fnavtv%409ff4d82/index.html",
   "main": "inject.js",
   "keys": [
     "ColorF0Red",
