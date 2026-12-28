@@ -21,13 +21,17 @@ h2{margin:44px 60px 18px;font-size:30px;font-weight:normal;opacity:.75}
 </style>
 </head>
 <body>
-<div id="hdr">Nav TV <small style="font-size:24px;opacity:.7">v3</small></div>
+<div id="hdr">Nav TV <small style="font-size:24px;opacity:.7">v4</small></div>
 <div id="bar"><input id="url" type="text" placeholder="Adresse d'un site ou recherche"><div class="btn" id="go">Aller</div></div>
 <h2>Favoris</h2>
 <div id="favs"></div>
 <div id="foot">▲▼◀▶ : choisir · OK : ouvrir · Jaune : retirer un favori · Retour : quitter — Dans un site : Rouge = accueil, Vert = adresse, Jaune = ajouter aux favoris, Bleu = recharger, CH± = défiler</div>
-<div id="msg"></div><div id="key" style="position:absolute;right:60px;top:28px;font-size:24px;opacity:.8"></div>
+<div id="msg"></div><div id="err" style="position:absolute;left:60px;bottom:60px;color:#ff7b7b;font-size:24px"></div><div id="key" style="position:absolute;right:60px;top:28px;font-size:24px;opacity:.8"></div>
 <script>
+window.onerror = function (m, src, line) {
+  var d = document.getElementById('err');
+  if (d) d.textContent = 'Erreur : ' + m + ' (ligne ' + line + ')';
+};
 (function () {
   'use strict';
   var DEFAULT = [
@@ -68,14 +72,20 @@ h2{margin:44px 60px 18px;font-size:30px;font-weight:normal;opacity:.75}
 
   // Coming back from a site with "add to favourites" or "address bar".
   var h = location.hash;
-  if (h.indexOf('#add=') === 0) {
-    var p = h.substring(5).split('|'), url = decodeURIComponent(p[0]), title = decodeURIComponent(p[1] || url);
-    var exists = false; for (var i = 0; i < favs.length; i++) if (favs[i].url === url) exists = true;
-    if (!exists) { favs.push({ url: url, title: title.substring(0, 60) }); save(); msg('★ Ajouté aux favoris'); }
-    history.replaceState(null, '', location.pathname);
-    sel = favs.length - 1;
-  } else if (h === '#url') { history.replaceState(null, '', location.pathname); sel = -2; setTimeout(function () { $('url').focus(); }, 100); }
-  else sel = favs.length ? 0 : -2;
+  try {
+    if (h.indexOf('#add=') === 0) {
+      var p = h.substring(5).split('|'), url = '', title = '';
+      try { url = decodeURIComponent(p[0]); } catch (e1) { url = p[0]; }
+      try { title = decodeURIComponent(p[1] || ''); } catch (e2) { title = p[1] || ''; }
+      if (!title) title = url;
+      var exists = false; for (var i = 0; i < favs.length; i++) if (favs[i].url === url) exists = true;
+      if (url && !exists) { favs.push({ url: url, title: title.substring(0, 60) }); save(); }
+      setTimeout(function () { msg(exists ? 'Déjà dans les favoris' : '★ Ajouté aux favoris'); }, 300);
+      sel = favs.length - 1;
+    } else if (h === '#url') { sel = -2; setTimeout(function () { $('url').focus(); }, 300); }
+    else sel = favs.length ? 0 : -2;
+  } catch (e) { sel = favs.length ? 0 : -2; }
+  try { if (h) history.replaceState(null, '', location.pathname); } catch (e) {}
 
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode, inField = document.activeElement === $('url');
