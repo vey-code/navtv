@@ -9,7 +9,7 @@
   if (window.__navtv) return;
   window.__navtv = 1;
 
-  var HOME = 'http://127.0.0.1:8081/module/gh%2Fvey-code%2Fnavtv%409ff4d82/index.html';
+  var HOME = 'http://127.0.0.1:8081/module/gh%2Fvey-code%2Fnavtv%407956c04/index.html';
   var isTop = window === window.top;
   var onHome = location.href.indexOf(HOME) === 0;
 
