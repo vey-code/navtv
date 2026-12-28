@@ -1,4 +1,4 @@
-/* Nav TV v7 — injected at the start of every page and frame opened by the module.
+/* Nav TV v9 — injected at the start of every page and frame opened by the module.
    1. A pop-up or new tab never opens a new window (the TV freezes on those):
       it is shown in a panel above the page, closed with Back.
    2. Remote-control mouse: the arrows move a pointer, OK clicks where it is,
@@ -146,6 +146,30 @@
   }
   if (document.documentElement) addStyle();
   document.addEventListener('DOMContentLoaded', addStyle);
+
+  // Diagnostic: show the page's own script errors for its first 20 seconds,
+  // so we can see when a site uses code too recent for the TV.
+  var errs = [], t0 = Date.now();
+  window.addEventListener('error', function (e) {
+    if (!e || e.target !== window || Date.now() - t0 > 20000 || errs.length >= 3) return;
+    var src = (e.filename || '').replace(/^https?:\/\//, '').split('/')[0];
+    var m = (e.message || 'Erreur') + (src ? ' — ' + src : '') + (e.lineno ? ' (ligne ' + e.lineno + ')' : '');
+    if (errs.indexOf(m) >= 0) return;
+    errs.push(m);
+    function show() {
+      if (!document.body) return setTimeout(show, 300);
+      var d = document.getElementById('__navtv_err');
+      if (!d) {
+        d = document.createElement('div'); d.id = '__navtv_err';
+        d.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:2147483647;background:rgba(150,0,0,.92);color:#fff;font:22px sans-serif;padding:10px 20px;pointer-events:none;white-space:pre-line';
+        document.documentElement.appendChild(d);
+      }
+      d.textContent = 'Erreurs du site :\n' + errs.join('\n');
+      clearTimeout(d.__t); d.__t = setTimeout(function () { d.style.display = 'none'; }, 15000);
+      d.style.display = 'block';
+    }
+    show();
+  }, true);
 
   if (onHome) return; // the home page has its own remote handling
 
