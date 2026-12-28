@@ -1,8 +1,9 @@
-/* Nav TV — injected into every page (and every frame) opened by the module.
-   1. No new tab or pop-up can ever open (the TV browser freezes on them).
-   2. Common ad blocks are hidden; frames from ad servers are emptied.
-   3. Remote-control navigation: arrows move between links, OK clicks,
-      Back goes back, colour keys for home / address / favourite. */
+/* Nav TV v2 — injected at the start of every page and frame opened by the module.
+   1. A pop-up or new tab never opens a new window (the TV freezes on those):
+      it is shown in a panel above the page, closed with Back.
+   2. Remote-control mouse: the arrows move a pointer, OK clicks where it is,
+      the page scrolls when the pointer reaches an edge.
+   3. Common ad blocks are hidden. */
 (function () {
   'use strict';
   if (window.__navtv) return;
@@ -12,177 +13,217 @@
   var isTop = window === window.top;
   var onHome = location.href.indexOf(HOME) === 0;
 
-  var AD_HOSTS = /(^|\.)(doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.|amazon-adsystem\.com|adnxs\.com|taboola\.com|outbrain\.com|criteo\.(com|net)|popads\.net|popcash\.net|propellerads\.com|adsterra\.com|exoclick\.com|juicyads\.com|trafficjunky\.(com|net)|hilltopads\.net|onclickads\.net|adcash\.com|mgid\.com|revcontent\.com|yllix\.com|clickadu\.com|a-ads\.com|smartadserver\.com|pubmatic\.com|rubiconproject\.com|openx\.net|teads\.tv|zedo\.com|bidvertiser\.com)$/i;
-
-  // ---- 1. Block pop-ups and new tabs -------------------------------------
-  var fakeWin = {
-    closed: true, opener: null, close: function () {}, focus: function () {}, blur: function () {},
-    postMessage: function () {}, document: { write: function () {}, close: function () {} },
-    location: { href: '', replace: function () {}, assign: function () {} }
-  };
-  function noOpen() { return fakeWin; }
-  try { Object.defineProperty(window, 'open', { value: noOpen, writable: false, configurable: false }); }
-  catch (e) { window.open = noOpen; }
-  try { window.showModalDialog = noOpen; } catch (e) {}
-
-  // An ad frame: empty it and stop.
-  if (!isTop && AD_HOSTS.test(location.hostname)) {
-    try { document.documentElement.innerHTML = ''; window.stop(); } catch (e) {}
-    return;
+  // ---- 1. Pop-ups and new tabs -------------------------------------------
+  function absUrl(u) { try { var a = document.createElement('a'); a.href = u || ''; return a.href; } catch (e) { return ''; } }
+  function popup(url) {
+    url = absUrl(url);
+    if (!url || /^javascript:/i.test(url)) return;
+    if (isTop) { showPopup(url); return; }
+    try { window.top.__navtvPopup(url); } catch (e) { try { window.top.postMessage({ navtvPopup: url }, '*'); } catch (e2) {} }
   }
+  var fakeWin = {
+    closed: false, opener: null, name: '', close: function () { closePopup(); }, focus: function () {}, blur: function () {},
+    postMessage: function () {}, document: { write: function () {}, writeln: function () {}, open: function () {}, close: function () {} },
+    location: { href: '', replace: function (u) { popup(u); }, assign: function (u) { popup(u); } }
+  };
+  function fakeOpen(url) { if (url) popup(url); return fakeWin; }
+  try { Object.defineProperty(window, 'open', { value: fakeOpen, writable: false, configurable: false }); }
+  catch (e) { window.open = fakeOpen; }
 
-  function hostOf(url) { var a = document.createElement('a'); a.href = url; return a.hostname; }
+  function newTarget(t) { t = (t || '').toLowerCase(); return t && t !== '_self' && t !== '_top' && t !== '_parent'; }
 
-  // Links: never in a new tab; links to ad servers do nothing.
+  // Ad scripts often click a hidden link with target=_blank: catch it at the source.
+  try {
+    var aClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (this.href && newTarget(this.target)) { popup(this.href); return; }
+      return aClick.apply(this, arguments);
+    };
+    var aDispatch = HTMLAnchorElement.prototype.dispatchEvent;
+    HTMLAnchorElement.prototype.dispatchEvent = function (ev) {
+      if (ev && ev.type === 'click' && this.href && newTarget(this.target)) { popup(this.href); return false; }
+      return aDispatch.apply(this, arguments);
+    };
+    var fSubmit = HTMLFormElement.prototype.submit;
+    HTMLFormElement.prototype.submit = function () { if (newTarget(this.target)) this.target = '_self'; return fSubmit.apply(this, arguments); };
+  } catch (e) {}
+
   document.addEventListener('click', function (e) {
     var a = e.target;
     while (a && a.tagName !== 'A') a = a.parentNode;
-    if (!a || !a.href) return;
-    if (AD_HOSTS.test(hostOf(a.href))) { e.preventDefault(); e.stopPropagation(); return; }
-    var t = (a.getAttribute('target') || '').toLowerCase();
-    if (t && t !== '_self' && t !== '_top' && t !== '_parent') {
-      e.preventDefault(); e.stopPropagation();
-      (isTop ? window : window.top).location.href = a.href;
-    }
+    if (a && a.href && newTarget(a.getAttribute('target'))) { e.preventDefault(); popup(a.href); }
   }, true);
-  // Forms posted to a new window stay in the page.
   document.addEventListener('submit', function (e) {
-    var f = e.target; if (f && f.target && f.target !== '_self') f.target = '_self';
+    var f = e.target; if (f && newTarget(f.target)) f.target = '_self';
   }, true);
 
   if (!isTop) return;
 
-  // ---- 2. Hide common ad blocks -------------------------------------------
+  var box = null, boxFrame = null;
+  function showPopup(url) {
+    if (!document.body) { setTimeout(function () { showPopup(url); }, 200); return; }
+    if (!box) {
+      box = document.createElement('div');
+      box.id = '__navtv_pop';
+      box.innerHTML = '<div id="__navtv_popbar">Fenêtre pop-up · <b>Retour</b> pour la fermer · <b>OK</b> sur cette barre : l\'ouvrir en grand</div><iframe id="__navtv_popfr"></iframe>';
+      document.body.appendChild(box);
+      boxFrame = document.getElementById('__navtv_popfr');
+    }
+    boxFrame.src = url; box.setAttribute('data-url', url);
+    box.style.display = 'block';
+  }
+  function closePopup() {
+    if (!box || box.style.display === 'none') return false;
+    box.style.display = 'none'; boxFrame.src = 'about:blank';
+    return true;
+  }
+  window.__navtvPopup = showPopup;
+  window.addEventListener('message', function (e) { if (e.data && e.data.navtvPopup) showPopup(e.data.navtvPopup); });
+
+  // ---- Styles: ad blocks, pointer, pop-up panel ---------------------------
   var css = [
     'ins.adsbygoogle', '.adsbygoogle', '[id^="google_ads"]', '[id^="div-gpt-ad"]', '[class*="ad-slot"]',
-    '[class*="adslot"]', '[class*="ad-banner"]', '[id*="ad-banner"]', '[class*="advert"]', '[id*="advert"]',
-    '.ad', '.ads', '#ad', '#ads', '.publicite', '[id^="taboola"]',
-    '[class*="taboola"]', '[class*="outbrain"]', 'iframe[src*="doubleclick"]', 'iframe[src*="googlesyndication"]',
-    'iframe[src*="adserver"]', 'iframe[id*="google_ads"]'
+    '[class*="adslot"]', '[class*="ad-banner"]', '[id*="ad-banner"]', '[id^="taboola"]', '[class*="taboola"]',
+    '[class*="outbrain"]', 'iframe[src*="doubleclick"]', 'iframe[src*="googlesyndication"]', 'iframe[id*="google_ads"]'
   ].join(',') + '{display:none!important}' +
-    '*:focus{outline:5px solid #ffcc00!important;outline-offset:2px!important}' +
+    '#__navtv_cur{position:fixed;left:0;top:0;width:44px;height:44px;z-index:2147483647;pointer-events:none;' +
+    'background:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\'%3E%3Cpath d=\'M3 2l7.5 19 2.6-7.9L21 10.5z\' fill=\'%23fff\' stroke=\'%23000\' stroke-width=\'1.6\' stroke-linejoin=\'round\'/%3E%3C/svg%3E") no-repeat;background-size:44px 44px}' +
+    '#__navtv_pop{position:fixed;left:6%;top:6%;width:88%;height:88%;z-index:2147483646;background:#fff;' +
+    'box-shadow:0 0 0 9999px rgba(0,0,0,.6);border-radius:10px;overflow:hidden;display:none}' +
+    '#__navtv_popbar{height:64px;line-height:64px;padding:0 24px;background:#1d4e89;color:#fff;font:26px sans-serif}' +
+    '#__navtv_popfr{width:100%;height:calc(100% - 64px);border:0;background:#fff}' +
     '#__navtv_toast{position:fixed;left:50%;bottom:40px;transform:translateX(-50%);z-index:2147483647;' +
-    'background:rgba(0,0,0,.85);color:#fff;font:28px sans-serif;padding:16px 30px;border-radius:10px}';
-
+    'background:rgba(0,0,0,.85);color:#fff;font:26px sans-serif;padding:14px 28px;border-radius:10px;pointer-events:none}';
   function addStyle() {
     if (document.getElementById('__navtv_css')) return;
     var s = document.createElement('style'); s.id = '__navtv_css'; s.textContent = css;
     (document.head || document.documentElement).appendChild(s);
   }
-
-  // Remove frames that come from ad servers, also those added later.
-  function sweep(root) {
-    var fr = (root || document).querySelectorAll ? (root || document).querySelectorAll('iframe[src]') : [];
-    for (var i = 0; i < fr.length; i++) {
-      if (AD_HOSTS.test(hostOf(fr[i].src)) && fr[i].parentNode) fr[i].parentNode.removeChild(fr[i]);
-    }
-  }
-  function start() {
-    addStyle(); sweep();
-    try {
-      new MutationObserver(function (m) {
-        for (var i = 0; i < m.length; i++)
-          for (var j = 0; j < m[i].addedNodes.length; j++) {
-            var n = m[i].addedNodes[j];
-            if (n.nodeType === 1) { if (n.tagName === 'IFRAME') sweep(n.parentNode); else if (n.querySelector) sweep(n); }
-          }
-      }).observe(document.documentElement, { childList: true, subtree: true });
-    } catch (e) {}
-  }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
-
-  // Some ad scripts send the whole page to an ad site: stop that.
-  try {
-    var origAssign = window.location.assign.bind(window.location);
-    window.location.assign = function (u) { if (!AD_HOSTS.test(hostOf(u))) origAssign(u); };
-  } catch (e) {}
+  if (document.documentElement) addStyle();
+  document.addEventListener('DOMContentLoaded', addStyle);
 
   if (onHome) return; // the home page has its own remote handling
 
-  // ---- 3. Remote-control navigation ---------------------------------------
-  var toastT;
+  // ---- 2. Remote-control mouse --------------------------------------------
+  var cx = 960, cy = 400, cur = null, lastKey = 0, lastDir = 0, speed = 10, hoverEl = null, toastT;
+  function vw() { return window.innerWidth || 1920; }
+  function vh() { return window.innerHeight || 1080; }
+  function ensureCursor() {
+    if (cur && cur.parentNode) return;
+    if (!document.body) return;
+    cur = document.createElement('div'); cur.id = '__navtv_cur'; document.body.appendChild(cur); draw();
+  }
+  function draw() { if (cur) cur.style.transform = 'translate(' + (cx - 4) + 'px,' + (cy - 2) + 'px)'; }
   function toast(t) {
+    if (!document.body) return;
     var d = document.getElementById('__navtv_toast');
     if (!d) { d = document.createElement('div'); d.id = '__navtv_toast'; document.body.appendChild(d); }
     d.textContent = t; d.style.display = 'block';
-    clearTimeout(toastT); toastT = setTimeout(function () { d.style.display = 'none'; }, 2500);
+    clearTimeout(toastT); toastT = setTimeout(function () { d.style.display = 'none'; }, 3000);
   }
 
-  var SEL = 'a[href],button,input:not([type=hidden]),select,textarea,[onclick],[role=button],[role=link],[tabindex]:not([tabindex="-1"]),summary';
-  function visible(el, r) {
-    if (r.width < 4 || r.height < 4) return false;
-    var s = window.getComputedStyle(el);
-    return s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0';
+  // The element under the pointer, going into same-site frames when possible.
+  function target(x, y) {
+    var doc = document, el = doc.elementFromPoint(x, y), ox = 0, oy = 0;
+    while (el && el.tagName === 'IFRAME') {
+      var r = el.getBoundingClientRect(), d;
+      try { d = el.contentDocument; } catch (e) { d = null; }
+      if (!d) break;
+      ox += r.left; oy += r.top;
+      var inner = d.elementFromPoint(x - ox, y - oy);
+      if (!inner) break;
+      el = inner; doc = d;
+    }
+    return { el: el, x: x - ox, y: y - oy };
   }
-
-  function move(dir) {
-    var cur = document.activeElement;
-    if (!cur || cur === document.body || cur === document.documentElement) cur = null;
-    var vh = window.innerHeight, vw = window.innerWidth;
-    var from = cur ? cur.getBoundingClientRect() : { left: 0, right: 0, top: dir === 'down' ? -1 : vh, bottom: dir === 'down' ? -1 : vh, width: 0, height: 0 };
-    var fx = from.left + from.width / 2, fy = from.top + from.height / 2;
-    var els = document.querySelectorAll(SEL), best = null, bestScore = 1e9;
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i]; if (el === cur) continue;
-      var r = el.getBoundingClientRect();
-      if (r.bottom < -vh || r.top > 2 * vh) continue; // only near the screen: keeps it fast
-      if (!visible(el, r)) continue;
-      var x = r.left + r.width / 2, y = r.top + r.height / 2, main, side;
-      if (dir === 'down') { if (r.top < from.bottom - 2 && y <= fy + 2) continue; main = y - fy; side = Math.abs(x - fx); }
-      else if (dir === 'up') { if (r.bottom > from.top + 2 && y >= fy - 2) continue; main = fy - y; side = Math.abs(x - fx); }
-      else if (dir === 'right') { if (r.left < from.right - 2 && x <= fx + 2) continue; main = x - fx; side = Math.abs(y - fy); }
-      else { if (r.right > from.left + 2 && x >= fx - 2) continue; main = fx - x; side = Math.abs(y - fy); }
-      if (main <= 0) continue;
-      var score = main + side * (dir === 'up' || dir === 'down' ? 1.5 : 3);
-      if (score < bestScore) { bestScore = score; best = el; }
+  function fire(el, type, x, y) {
+    var ev;
+    try { ev = new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0 }); }
+    catch (e) { ev = document.createEvent('MouseEvents'); ev.initMouseEvent(type, true, true, window, 1, x, y, x, y, false, false, false, false, 0, null); }
+    el.dispatchEvent(ev);
+  }
+  function hover() {
+    var t = target(cx, cy);
+    if (!t.el || t.el === hoverEl) return;
+    if (hoverEl) { fire(hoverEl, 'mouseout', t.x, t.y); }
+    hoverEl = t.el; fire(t.el, 'mouseover', t.x, t.y); fire(t.el, 'mousemove', t.x, t.y);
+  }
+  function clickHere() {
+    var t = target(cx, cy), el = t.el;
+    if (!el) return;
+    if (cur) { cur.style.opacity = '.4'; setTimeout(function () { if (cur) cur.style.opacity = '1'; }, 150); }
+    fire(el, 'mousedown', t.x, t.y); fire(el, 'mouseup', t.x, t.y);
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) { el.focus(); if (el.tagName !== 'SELECT') return; }
+    if (typeof el.click === 'function') el.click(); else fire(el, 'click', t.x, t.y);
+  }
+  // Scroll whatever can scroll under the pointer, else the page.
+  function scrollAt(dy, dx) {
+    var el = document.elementFromPoint(cx, cy);
+    while (el && el !== document.body && el !== document.documentElement) {
+      var s = window.getComputedStyle(el);
+      if (dy && /(auto|scroll)/.test(s.overflowY) && el.scrollHeight > el.clientHeight + 2) {
+        var b = el.scrollTop; el.scrollTop += dy; if (el.scrollTop !== b) return;
+      }
+      if (dx && /(auto|scroll)/.test(s.overflowX) && el.scrollWidth > el.clientWidth + 2) {
+        var c = el.scrollLeft; el.scrollLeft += dx; if (el.scrollLeft !== c) return;
+      }
+      el = el.parentNode;
     }
-    // Nothing near in that direction: scroll the page instead.
-    if (!best || (dir === 'down' && best.getBoundingClientRect().top > vh * 1.2) || (dir === 'up' && best.getBoundingClientRect().bottom < -vh * 0.2)) {
-      if (dir === 'down' || dir === 'up') { window.scrollBy(0, (dir === 'down' ? 1 : -1) * vh * 0.6); return; }
-      if (!best) return;
-    }
-    if (!best.hasAttribute('tabindex') && !/^(A|BUTTON|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(best.tagName)) best.setAttribute('tabindex', '-1');
-    best.focus();
-    var br = best.getBoundingClientRect();
-    if (br.top < 0 || br.bottom > vh) best.scrollIntoView({ block: 'center' });
+    window.scrollBy(dx || 0, dy || 0);
+  }
+  function moveCursor(dx, dy, k) {
+    var now = Date.now();
+    speed = (k === lastDir && now - lastKey < 220) ? Math.min(speed + 6, 70) : 14;
+    lastKey = now; lastDir = k;
+    var nx = cx + dx * speed, ny = cy + dy * speed, M = 30;
+    if (ny > vh() - M) { scrollAt(ny - (vh() - M) + 40, 0); ny = vh() - M; }
+    if (ny < M) { scrollAt(-(M - ny) - 40, 0); ny = M; }
+    if (nx > vw() - M) { scrollAt(0, nx - (vw() - M)); nx = vw() - M; }
+    if (nx < 4) { scrollAt(0, nx - 4); nx = 4; }
+    cx = nx; cy = ny; ensureCursor(); draw(); hover();
   }
 
   function typing() {
     var a = document.activeElement;
-    return a && (a.tagName === 'TEXTAREA' || a.isContentEditable || (a.tagName === 'INPUT' && !/^(button|submit|checkbox|radio|reset|image)$/i.test(a.type)));
+    return a && (a.tagName === 'TEXTAREA' || a.isContentEditable || (a.tagName === 'INPUT' && !/^(button|submit|checkbox|radio|reset|image|range|color|file)$/i.test(a.type)));
   }
 
   window.addEventListener('keydown', function (e) {
     var k = e.keyCode, handled = true;
-    if (typing() && (k === 37 || k === 39)) return; // let the cursor move in text fields
+    var popOpen = box && box.style.display !== 'none';
+    if (typing()) {
+      if (k === 10009 || k === 65385 || k === 38 || k === 40) { document.activeElement.blur(); e.preventDefault(); }
+      return; // the TV keyboard handles the rest
+    }
     switch (k) {
-      case 37: move('left'); break;
-      case 38: move('up'); break;
-      case 39: move('right'); break;
-      case 40: move('down'); break;
+      case 37: moveCursor(-1, 0, k); break;
+      case 38: moveCursor(0, -1, k); break;
+      case 39: moveCursor(1, 0, k); break;
+      case 40: moveCursor(0, 1, k); break;
       case 13:
-        var a = document.activeElement;
-        if (a && a !== document.body && !/^(A|BUTTON|INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) a.click(); else handled = false;
-        break;
+        if (popOpen && cy < box.getBoundingClientRect().top + 64 && cy > box.getBoundingClientRect().top) {
+          var u = box.getAttribute('data-url'); closePopup(); location.href = u; break;
+        }
+        clickHere(); break;
       case 10009: // Back
-        if (typing()) { document.activeElement.blur(); break; }
+        if (closePopup()) break;
         if (history.length > 1) history.back(); else location.href = HOME;
         break;
-      case 427: window.scrollBy(0, -window.innerHeight * 0.9); break; // CH+
-      case 428: window.scrollBy(0, window.innerHeight * 0.9); break;  // CH-
-      case 403: location.href = HOME; break;                          // red: home
-      case 404: location.href = HOME + '#url'; break;                 // green: address bar
-      case 405:                                                       // yellow: favourite
-        location.href = HOME + '#add=' + encodeURIComponent(location.href) + '|' + encodeURIComponent(document.title || location.hostname);
-        break;
-      case 406: location.reload(); break;                             // blue: reload
+      case 427: scrollAt(-vh() * 0.8, 0); break; // CH+
+      case 428: scrollAt(vh() * 0.8, 0); break;  // CH-
+      case 403: location.href = HOME; break;      // red: home
+      case 404: location.href = HOME + '#url'; break; // green: address bar
+      case 405: location.href = HOME + '#add=' + encodeURIComponent(location.href) + '|' + encodeURIComponent(document.title || location.hostname); break;
+      case 406: location.reload(); break;         // blue: reload
       default: handled = false;
     }
     if (handled) { e.preventDefault(); e.stopPropagation(); }
   }, true);
 
-  window.addEventListener('load', function () {
+  function ready() {
+    addStyle(); ensureCursor();
     try { if (sessionStorage.getItem('__navtv_tip')) return; sessionStorage.setItem('__navtv_tip', '1'); } catch (e) {}
-    toast('Rouge : accueil · Vert : adresse · Jaune : favori ★ · Bleu : recharger');
-  });
+    toast('Flèches : souris · OK : cliquer · CH± : défiler · Retour : fermer / revenir · Rouge : accueil · Jaune : favori');
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ready); else ready();
 })();
