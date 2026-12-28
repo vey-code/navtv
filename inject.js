@@ -1,4 +1,4 @@
-/* Nav TV v5 — injected at the start of every page and frame opened by the module.
+/* Nav TV v6 — injected at the start of every page and frame opened by the module.
    1. A pop-up or new tab never opens a new window (the TV freezes on those):
       it is shown in a panel above the page, closed with Back.
    2. Remote-control mouse: the arrows move a pointer, OK clicks where it is,
@@ -121,7 +121,7 @@
     '[class*="outbrain"]', 'iframe[src*="doubleclick"]', 'iframe[src*="googlesyndication"]', 'iframe[id*="google_ads"]'
   ].join(',') + '{display:none!important}' +
     '#__navtv_cur{position:fixed;left:0;top:0;width:44px;height:44px;z-index:2147483647;pointer-events:none;' +
-    'background:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\'%3E%3Cpath d=\'M3 2l7.5 19 2.6-7.9L21 10.5z\' fill=\'%23fff\' stroke=\'%23000\' stroke-width=\'1.6\' stroke-linejoin=\'round\'/%3E%3C/svg%3E") no-repeat;background-size:44px 44px}' +
+    'background:url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\'%3E%3Cpath d=\'M3 2l7.5 19 2.6-7.9L21 10.5z\' fill=\'%23ffcc00\' stroke=\'%23000\' stroke-width=\'1.6\' stroke-linejoin=\'round\'/%3E%3C/svg%3E") no-repeat;background-size:44px 44px}' +
     '#__navtv_pop{position:fixed;left:6%;top:6%;width:88%;height:88%;z-index:2147483646;background:#fff;' +
     'box-shadow:0 0 0 9999px rgba(0,0,0,.6);border-radius:10px;overflow:hidden;display:none}' +
     '#__navtv_popbar{height:64px;line-height:64px;padding:0 24px;background:#1d4e89;color:#fff;font:26px sans-serif}' +
@@ -142,10 +142,14 @@
   var cx = 960, cy = 400, cur = null, lastKey = 0, lastDir = 0, speed = 10, toastT;
   function vw() { return window.innerWidth || 1920; }
   function vh() { return window.innerHeight || 1080; }
+  // The pointer is put last in the page, after everything else, so that even
+  // full-screen cookie or consent windows stay underneath it.
   function ensureCursor() {
-    if (cur && cur.parentNode) return;
-    if (!document.body) return;
-    cur = document.createElement('div'); cur.id = '__navtv_cur'; document.body.appendChild(cur); draw();
+    var root = document.documentElement;
+    if (!root) return;
+    if (!cur) { cur = document.createElement('div'); cur.id = '__navtv_cur'; }
+    if (cur.parentNode !== root || root.lastChild !== cur) { root.appendChild(cur); addStyle(); }
+    draw();
   }
   function draw() { if (cur) cur.style.transform = 'translate(' + (cx - 4) + 'px,' + (cy - 2) + 'px)'; }
   function toast(t) {
@@ -234,7 +238,7 @@
   }, true);
 
   function ready() {
-    addStyle(); ensureCursor();
+    addStyle(); ensureCursor(); setInterval(ensureCursor, 2000);
     try { if (sessionStorage.getItem('__navtv_tip')) return; sessionStorage.setItem('__navtv_tip', '1'); } catch (e) {}
     toast('Flèches : souris · OK : cliquer · CH± : défiler · Retour : fermer / revenir · Rouge : accueil · Jaune : favori');
   }
