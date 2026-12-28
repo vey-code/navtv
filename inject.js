@@ -1,4 +1,4 @@
-/* Nav TV v4 — injected at the start of every page and frame opened by the module.
+/* Nav TV v5 — injected at the start of every page and frame opened by the module.
    1. A pop-up or new tab never opens a new window (the TV freezes on those):
       it is shown in a panel above the page, closed with Back.
    2. Remote-control mouse: the arrows move a pointer, OK clicks where it is,
@@ -57,6 +57,40 @@
     var f = e.target; if (f && newTarget(f.target)) f.target = '_self';
   }, true);
 
+  // ---- Pointer actions, shared by the page and every frame ----------------
+  // The page cannot click inside a frame from another site, but this script
+  // also runs inside that frame: the page sends it the click position.
+  function fire(el, type, x, y) {
+    var ev;
+    try { ev = new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0 }); }
+    catch (e) { ev = document.createEvent('MouseEvents'); ev.initMouseEvent(type, true, true, window, 1, x, y, x, y, false, false, false, false, 0, null); }
+    el.dispatchEvent(ev);
+  }
+  var hoverEl = null;
+  function act(kind, x, y) {
+    var el = document.elementFromPoint(x, y);
+    if (!el) return null;
+    if (el.tagName === 'IFRAME' || el.tagName === 'FRAME') {
+      var r = el.getBoundingClientRect();
+      try { el.contentWindow.postMessage({ navtv: kind, x: x - r.left - (el.clientLeft || 0), y: y - r.top - (el.clientTop || 0) }, '*'); } catch (e) {}
+      return el;
+    }
+    if (kind === 'move') {
+      if (el !== hoverEl) { if (hoverEl) fire(hoverEl, 'mouseout', x, y); hoverEl = el; fire(el, 'mouseover', x, y); }
+      fire(el, 'mousemove', x, y);
+      return el;
+    }
+    fire(el, 'mousedown', x, y); fire(el, 'mouseup', x, y);
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) { el.focus(); if (el.tagName !== 'SELECT') return el; }
+    if (typeof el.click === 'function') el.click(); else fire(el, 'click', x, y);
+    return el;
+  }
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || (d.navtv !== 'click' && d.navtv !== 'move') || e.source !== window.parent) return;
+    act(d.navtv, d.x, d.y);
+  });
+
   if (!isTop) return;
 
   var box = null, boxFrame = null;
@@ -105,7 +139,7 @@
   if (onHome) return; // the home page has its own remote handling
 
   // ---- 2. Remote-control mouse --------------------------------------------
-  var cx = 960, cy = 400, cur = null, lastKey = 0, lastDir = 0, speed = 10, hoverEl = null, toastT;
+  var cx = 960, cy = 400, cur = null, lastKey = 0, lastDir = 0, speed = 10, toastT;
   function vw() { return window.innerWidth || 1920; }
   function vh() { return window.innerHeight || 1080; }
   function ensureCursor() {
@@ -122,39 +156,14 @@
     clearTimeout(toastT); toastT = setTimeout(function () { d.style.display = 'none'; }, 3000);
   }
 
-  // The element under the pointer, going into same-site frames when possible.
-  function target(x, y) {
-    var doc = document, el = doc.elementFromPoint(x, y), ox = 0, oy = 0;
-    while (el && el.tagName === 'IFRAME') {
-      var r = el.getBoundingClientRect(), d;
-      try { d = el.contentDocument; } catch (e) { d = null; }
-      if (!d) break;
-      ox += r.left; oy += r.top;
-      var inner = d.elementFromPoint(x - ox, y - oy);
-      if (!inner) break;
-      el = inner; doc = d;
-    }
-    return { el: el, x: x - ox, y: y - oy };
-  }
-  function fire(el, type, x, y) {
-    var ev;
-    try { ev = new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: x, clientY: y, button: 0, buttons: type === 'mousedown' ? 1 : 0 }); }
-    catch (e) { ev = document.createEvent('MouseEvents'); ev.initMouseEvent(type, true, true, window, 1, x, y, x, y, false, false, false, false, 0, null); }
-    el.dispatchEvent(ev);
-  }
+  var moveT = 0;
   function hover() {
-    var t = target(cx, cy);
-    if (!t.el || t.el === hoverEl) return;
-    if (hoverEl) { fire(hoverEl, 'mouseout', t.x, t.y); }
-    hoverEl = t.el; fire(t.el, 'mouseover', t.x, t.y); fire(t.el, 'mousemove', t.x, t.y);
+    var now = Date.now(); if (now - moveT < 120) return; moveT = now;
+    act('move', cx, cy);
   }
   function clickHere() {
-    var t = target(cx, cy), el = t.el;
-    if (!el) return;
     if (cur) { cur.style.opacity = '.4'; setTimeout(function () { if (cur) cur.style.opacity = '1'; }, 150); }
-    fire(el, 'mousedown', t.x, t.y); fire(el, 'mouseup', t.x, t.y);
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable) { el.focus(); if (el.tagName !== 'SELECT') return; }
-    if (typeof el.click === 'function') el.click(); else fire(el, 'click', t.x, t.y);
+    act('click', cx, cy);
   }
   // Scroll whatever can scroll under the pointer, else the page.
   function scrollAt(dy, dx) {
@@ -214,7 +223,11 @@
       case 403: location.href = HOME; break;      // red: home
       case 404: location.href = HOME + '#url'; break; // green: address bar
       case 405: location.href = HOME + '#add=' + encodeURIComponent(location.href) + '|' + encodeURIComponent(document.title || location.hostname); break;
-      case 406: location.reload(); break;         // blue: reload
+      case 406: // blue: open the embedded player under the pointer in full page, else reload
+        var fr = document.elementFromPoint(cx, cy);
+        if (fr && (fr.tagName === 'IFRAME' || fr.tagName === 'FRAME') && fr.src && !/^about:/.test(fr.src)) location.href = fr.src;
+        else location.reload();
+        break;
       default: handled = false;
     }
     if (handled) { e.preventDefault(); e.stopPropagation(); }
