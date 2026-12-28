@@ -1,6 +1,6 @@
 {
   "name": "navtv",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Navigateur léger : pop-ups affichés dans un panneau fermable, souris à la télécommande, pubs masquées",
   "packageType": "mods",
   "appName": "Nav TV",
@@ -13,6 +13,5 @@
     "ColorF3Blue",
     "ChannelUp",
     "ChannelDown"
-  ],
-  "evaluateScriptOnDocumentStart": true
+  ]
 }

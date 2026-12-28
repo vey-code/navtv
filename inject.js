@@ -1,4 +1,4 @@
-/* Nav TV v2 — injected at the start of every page and frame opened by the module.
+/* Nav TV v3 — injected at the start of every page and frame opened by the module.
    1. A pop-up or new tab never opens a new window (the TV freezes on those):
       it is shown in a panel above the page, closed with Back.
    2. Remote-control mouse: the arrows move a pointer, OK clicks where it is,
@@ -101,6 +101,15 @@
   }
   if (document.documentElement) addStyle();
   document.addEventListener('DOMContentLoaded', addStyle);
+
+  // Small badge so it is easy to see that Nav TV is active on the page.
+  function badge() {
+    if (!document.body || document.getElementById('__navtv_badge')) return;
+    var b = document.createElement('div'); b.id = '__navtv_badge'; b.textContent = 'Nav TV v3 ✓';
+    b.style.cssText = 'position:fixed;right:16px;top:12px;z-index:2147483647;background:#1d4e89;color:#fff;font:20px sans-serif;padding:6px 14px;border-radius:8px;pointer-events:none;opacity:.85';
+    document.body.appendChild(b);
+  }
+  if (document.body) badge(); else document.addEventListener('DOMContentLoaded', badge);
 
   if (onHome) return; // the home page has its own remote handling
 
