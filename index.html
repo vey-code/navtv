@@ -26,7 +26,7 @@ h2{margin:44px 60px 18px;font-size:30px;font-weight:normal;opacity:.75}
 <h2>Favoris</h2>
 <div id="favs"></div>
 <div id="foot">▲▼◀▶ : choisir · OK : ouvrir · Jaune : retirer un favori · Retour : quitter — Dans un site : Rouge = accueil, Vert = adresse, Jaune = ajouter aux favoris, Bleu = recharger, CH± = défiler</div>
-<div id="msg"></div>
+<div id="msg"></div><div id="key" style="position:absolute;right:60px;top:28px;font-size:24px;opacity:.8"></div>
 <script>
 (function () {
   'use strict';
@@ -79,6 +79,7 @@ h2{margin:44px 60px 18px;font-size:30px;font-weight:normal;opacity:.75}
 
   document.addEventListener('keydown', function (e) {
     var k = e.keyCode, inField = document.activeElement === $('url');
+    $('key').textContent = 'Dernière touche : ' + k;
     if (inField) {
       if (k === 13 || k === 65376) { e.preventDefault(); open($('url').value); }
       else if (k === 10009 || k === 65385 || k === 40) { e.preventDefault(); $('url').blur(); if (k === 40) { sel = favs.length ? 0 : -1; render(); } }
