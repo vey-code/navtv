@@ -21,7 +21,7 @@ h2{margin:44px 60px 18px;font-size:30px;font-weight:normal;opacity:.75}
 </style>
 </head>
 <body>
-<div id="hdr">Nav TV <small style="font-size:24px;opacity:.7">v6</small></div>
+<div id="hdr">Nav TV <small style="font-size:24px;opacity:.7">v8</small></div>
 <div id="bar"><input id="url" type="text" placeholder="Adresse d'un site ou recherche"><div class="btn" id="go">Aller</div></div>
 <h2>Favoris</h2>
 <div id="favs"></div>
@@ -35,14 +35,33 @@ window.onerror = function (m, src, line) {
 (function () {
   'use strict';
   var DEFAULT = [
+    { url: 'https://www.dailymotion.com/', title: 'Dailymotion' },
     { url: 'https://html.duckduckgo.com/html/', title: 'Recherche DuckDuckGo' },
-    { url: 'https://www.wikipedia.org/', title: 'Wikipédia' },
+    { url: 'https://www.7sur7.be/', title: '7sur7' },
+    { url: 'https://www.lesoir.be/', title: 'Le Soir' },
     { url: 'https://www.rtbf.be/', title: 'RTBF' },
-    { url: 'https://www.trthaber.com/', title: 'TRT Haber' }
+    { url: 'https://www.trthaber.com/', title: 'TRT Haber' },
+    { url: 'https://www.wikipedia.org/', title: 'Wikipédia' }
   ];
+  var DEFAULTS_VERSION = 2;
   var COLORS = ['#c0392b', '#2980b9', '#27ae60', '#8e44ad', '#d35400', '#16a085', '#b8860b'];
   var $ = function (id) { return document.getElementById(id); };
-  function load() { try { var v = localStorage.getItem('favs'); return v ? JSON.parse(v) : DEFAULT.slice(); } catch (e) { return DEFAULT.slice(); } }
+  // Saved favourites are kept; default sites added in a later version are
+  // appended once, so new defaults appear without losing the user's list.
+  function load() {
+    var list;
+    try { var v = localStorage.getItem('favs'); list = v ? JSON.parse(v) : null; } catch (e) { list = null; }
+    if (!list) list = [];
+    var dv = 0; try { dv = +localStorage.getItem('favsDefaults') || 0; } catch (e) {}
+    if (dv < DEFAULTS_VERSION) {
+      for (var i = 0; i < DEFAULT.length; i++) {
+        var found = false; for (var j = 0; j < list.length; j++) if (list[j].url === DEFAULT[i].url) found = true;
+        if (!found) list.push(DEFAULT[i]);
+      }
+      try { localStorage.setItem('favs', JSON.stringify(list)); localStorage.setItem('favsDefaults', String(DEFAULTS_VERSION)); } catch (e) {}
+    }
+    return list;
+  }
   function save() { try { localStorage.setItem('favs', JSON.stringify(favs)); } catch (e) {} }
   var favs = load(), sel = -2; // -2 = address field, -1 = "Aller", 0.. = favourites
   var COLS = 5;
